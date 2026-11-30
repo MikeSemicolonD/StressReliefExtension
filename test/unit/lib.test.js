@@ -111,6 +111,29 @@ test('shake: hand jitter while dragging the window is not a shake', () => {
   assert.equal(hits, 0);
 });
 
+// Drags the window right in quick bursts of `forward` px (3 polls), each
+// pulled back `back` px (1 poll), like a jerky drag between screens
+function jerkyDrag(detector, forward, back) {
+  let t = 0;
+  let hits = 0;
+  for (let i = 0; i < 8; i++) {
+    for (let j = 0; j < 3; j++) hits += detector.move(forward / 3, 0, t += 50) ? 1 : 0;
+    hits += detector.move(-back, 0, t += 50) ? 1 : 0;
+  }
+  return hits;
+}
+
+test('shake: a jerky drag with short pullbacks is not a shake', () => {
+  // Every burst is a fast leg, but the pullbacks between them are too short
+  assert.equal(jerkyDrag(createShakeDetector(() => SETTINGS), 90, 30), 0);
+});
+
+test('shake: a jerky drag with long pullbacks is not a shake', () => {
+  // The pullbacks are swing-sized, but cover under half of each burst: the
+  // window is getting somewhere, not going back and forth
+  assert.equal(jerkyDrag(createShakeDetector(() => SETTINGS), 150, 50), 0);
+});
+
 test('shake: a wandering drag does not add up swings across axes', () => {
   const detector = createShakeDetector(() => SETTINGS);
   // Right, down, left, up, right: two reversals on each axis, quickly

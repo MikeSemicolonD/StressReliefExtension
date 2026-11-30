@@ -20,19 +20,22 @@
     // turning point (`start`) to the furthest point reached since (`peak`).
     const newAxis = () => ({
       dir: 0, pos: 0, start: 0, startTime: 0, peak: 0, peakTime: 0,
-      lastMove: -Infinity, swings: []
+      lastTravel: 0, lastMove: -Infinity, swings: []
     });
     let axes = [newAxis(), newAxis()];
     let lastMove = -Infinity;
     let cooldownUntil = -Infinity;
 
-    // Returns true when this movement ends a long and fast enough leg by
-    // reversing. A reversal only counts once the window has come back
-    // REVERSAL_FRACTION of shakeDistance from the peak: a hand dragging the
-    // window twitches back a few px now and then, and each twitch would
-    // otherwise cut one drag into several "swings".
+    // Returns whether the leg this movement ends (by reversing) is a swing,
+    // or null if no leg ended. A reversal only counts once the window has
+    // come back REVERSAL_FRACTION of shakeDistance from the peak: a hand
+    // dragging the window twitches back a few px now and then, and each
+    // twitch would otherwise cut one drag into several "swings". A swing must
+    // also cover at least REVERSAL_FRACTION of the leg before it: dragging
+    // the window between screens in jerks pulls it back after each burst,
+    // which would otherwise make every burst a swing.
     function track(axis, d, now, s) {
-      if (!d) return false;
+      if (!d) return null;
       const prev = axis.lastMove;
       axis.lastMove = now;
       const from = axis.pos;
@@ -46,21 +49,24 @@
         axis.startTime = now - prev > s.timeWindow ? now : prev;
         axis.peak = axis.pos;
         axis.peakTime = now;
-        return false;
+        axis.lastTravel = 0;
+        return null;
       }
 
       if ((axis.pos - axis.peak) * axis.dir > 0) {
         axis.peak = axis.pos;
         axis.peakTime = now;
-        return false;
+        return null;
       }
       if ((axis.peak - axis.pos) * axis.dir < s.shakeDistance * REVERSAL_FRACTION) {
-        return false;
+        return null;
       }
       // The leg ended at its peak, and the next one runs from there
       const travel = Math.abs(axis.peak - axis.start);
       const seconds = (axis.peakTime - axis.startTime) / 1000;
-      const swung = travel >= s.shakeDistance && travel >= s.minShakeSpeed * seconds;
+      const swung = travel >= s.shakeDistance && travel >= s.minShakeSpeed * seconds &&
+        travel >= axis.lastTravel * REVERSAL_FRACTION;
+      axis.lastTravel = travel;
       axis.dir = -axis.dir;
       axis.start = axis.peak;
       axis.startTime = axis.peakTime;
@@ -79,7 +85,10 @@
         let shook = false;
         [dx, dy].forEach((d, i) => {
           const axis = axes[i];
-          if (!track(axis, d, now, s)) return;
+          const swung = track(axis, d, now, s);
+          // Swings must be back to back: a leg that isn't one breaks the run
+          if (swung === false) axis.swings = [];
+          if (!swung) return;
           // Swings are counted per axis, so a drag that wanders right, down,
           // left and up doesn't add up to a shake
           axis.swings = axis.swings.filter(t => now - t <= s.timeWindow);
